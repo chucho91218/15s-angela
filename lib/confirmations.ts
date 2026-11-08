@@ -1,4 +1,4 @@
-import type { Confirmation, NewConfirmation } from './rsvp.ts'
+import type { Confirmation, Guest, NewConfirmation } from './rsvp.ts'
 import type { Store } from './store.ts'
 
 const PREFIX = 'confirmations'
@@ -50,5 +50,41 @@ export async function listConfirmations(store: Store): Promise<Confirmation[]> {
 export async function deleteConfirmation(store: Store, id: string) {
   if (!UUID.test(id)) return false
   await store.del(`${PREFIX}/${id}.json`)
+  return true
+}
+
+export async function updateGuestInConfirmation(
+  store: Store,
+  id: string,
+  guestIndex: number,
+  updatedGuest: Guest,
+): Promise<boolean> {
+  if (!UUID.test(id) || !Number.isInteger(guestIndex) || guestIndex < 0) return false
+  const key = `${PREFIX}/${id}.json`
+  const current = await store.get<Confirmation>(key)
+  if (!isConfirmation(current) || guestIndex >= current.guests.length) return false
+
+  const guests = [...current.guests]
+  guests[guestIndex] = updatedGuest
+  await store.put(key, { ...current, guests })
+  return true
+}
+
+export async function deleteGuestFromConfirmation(
+  store: Store,
+  id: string,
+  guestIndex: number,
+): Promise<boolean> {
+  if (!UUID.test(id) || !Number.isInteger(guestIndex) || guestIndex < 0) return false
+  const key = `${PREFIX}/${id}.json`
+  const current = await store.get<Confirmation>(key)
+  if (!isConfirmation(current) || guestIndex >= current.guests.length) return false
+
+  const guests = current.guests.filter((_, idx) => idx !== guestIndex)
+  if (guests.length === 0) {
+    await store.del(key)
+  } else {
+    await store.put(key, { ...current, guests })
+  }
   return true
 }

@@ -540,7 +540,7 @@ export function CardPrices() {
               <p className="text-xs font-medium uppercase tracking-[0.2em] text-[#ff9fc8]">
                 Podés confirmar hasta el
               </p>
-              <p className="mt-2 font-serif text-2xl text-white">Jueves 5/11</p>
+              <p className="mt-2 font-serif text-2xl text-white">Jueves 5/12</p>
             </div>
 
             <div className="mt-8">

@@ -22,25 +22,30 @@ export const GUEST_TYPE_LABELS = {
   menor: 'Menor (hasta 12 años)',
 } as const
 
-// Nueva constante para Cena o Brindis
 export const ASSISTANCE_TYPE_LABELS = {
   cena: 'Cena (21:30 hs)',
   brindis: 'Brindis (01:30 hs)',
 } as const
 
 export type GuestType = keyof typeof GUEST_TYPE_LABELS
-export type AssistanceType = keyof typeof ASSISTANCE_TYPE_LABELS // Nuevo tipo
+export type AssistanceType = keyof typeof ASSISTANCE_TYPE_LABELS
 
-// Agregamos assistance a Guest
 export type Guest = { name: string; type: GuestType; dietary: string; assistance: AssistanceType }
+export type IndexedGuest = Guest & { originalIndex: number }
 export type NewConfirmation = { guests: Guest[]; notes: string }
 export type Confirmation = NewConfirmation & { id: string; createdAt: string }
-export type FilteredConfirmation = Confirmation & { totalGuests: number }
-// Agregamos assistance a los filtros
+export type FilteredConfirmation = Omit<Confirmation, 'guests'> & {
+  guests: IndexedGuest[]
+  totalGuests: number
+}
 export type Filters = { q?: string; type?: string; dietary?: string; assistance?: string }
 
 type ParseResult =
   | { ok: true; value: NewConfirmation }
+  | { ok: false; error: string }
+
+type ParseGuestResult =
+  | { ok: true; value: Guest }
   | { ok: false; error: string }
 
 const INVALID_DATA = 'No pudimos leer los datos. Revisalos e intentá de nuevo.'
@@ -71,6 +76,36 @@ function isAssistanceType(value: unknown): value is AssistanceType {
   return value === 'cena' || value === 'brindis'
 }
 
+export function parseGuest(raw: unknown, personLabel = ''): ParseGuestResult {
+  const suffix = personLabel ? ` de la persona ${personLabel}` : ''
+  if (!isRecord(raw) || typeof raw.name !== 'string') {
+    return { ok: false, error: INVALID_DATA }
+  }
+  const name = cleanName(raw.name)
+  if (!name) {
+    return { ok: false, error: `Falta el nombre${suffix}.` }
+  }
+  if (name.length > MAX_NAME_LENGTH) {
+    return {
+      ok: false,
+      error: `El nombre${suffix} es demasiado largo.`,
+    }
+  }
+  if (!isGuestType(raw.type)) {
+    return { ok: false, error: `Elegí el tipo de invitación${suffix}.` }
+  }
+  if (!isAssistanceType(raw.assistance)) {
+    return { ok: false, error: `Elegí la asistencia (Cena o Brindis)${suffix}.` }
+  }
+  if (typeof raw.dietary !== 'string' || !DIETARY_OPTIONS.includes(raw.dietary)) {
+    return { ok: false, error: `Elegí la restricción${suffix}.` }
+  }
+  return {
+    ok: true,
+    value: { name, type: raw.type, dietary: raw.dietary, assistance: raw.assistance },
+  }
+}
+
 // Frontera de confianza: todo lo que llega del formulario público pasa por acá.
 export function parseConfirmation(input: unknown): ParseResult {
   if (!isRecord(input) || !Array.isArray(input.guests)) {
@@ -82,30 +117,9 @@ export function parseConfirmation(input: unknown): ParseResult {
 
   const guests: Guest[] = []
   for (const [index, raw] of input.guests.entries()) {
-    const person = index + 1
-    if (!isRecord(raw) || typeof raw.name !== 'string') {
-      return { ok: false, error: INVALID_DATA }
-    }
-    const name = cleanName(raw.name)
-    if (!name) {
-      return { ok: false, error: `Falta el nombre de la persona ${person}.` }
-    }
-    if (name.length > MAX_NAME_LENGTH) {
-      return {
-        ok: false,
-        error: `El nombre de la persona ${person} es demasiado largo.`,
-      }
-    }
-    if (!isGuestType(raw.type)) {
-      return { ok: false, error: `Elegí el tipo de invitación de la persona ${person}.` }
-    }
-    if (!isAssistanceType(raw.assistance)) {
-        return { ok: false, error: `Elegí la asistencia (Cena o Brindis) de la persona ${person}.` }
-    }
-    if (typeof raw.dietary !== 'string' || !DIETARY_OPTIONS.includes(raw.dietary)) {
-      return { ok: false, error: `Elegí la restricción de la persona ${person}.` }
-    }
-    guests.push({ name, type: raw.type, dietary: raw.dietary, assistance: raw.assistance })
+    const parsed = parseGuest(raw, String(index + 1))
+    if (!parsed.ok) return parsed
+    guests.push(parsed.value)
   }
 
   if (input.notes !== undefined && typeof input.notes !== 'string') {
@@ -146,7 +160,6 @@ export function summarize(list: Confirmation[]) {
     adults: guests.filter((guest) => guest.type === 'mayor').length,
     minors: guests.filter((guest) => guest.type === 'menor').length,
     withRestriction: guests.filter((guest) => guest.dietary !== NO_RESTRICTION).length,
-    // Agregamos contadores para el resumen si se necesitan
     dinner: guests.filter((guest) => guest.assistance === 'cena').length,
     toast: guests.filter((guest) => guest.assistance === 'brindis').length,
   }
@@ -169,16 +182,18 @@ function matchesDietary(guest: Guest, dietary: string | undefined) {
 export function filterConfirmations<T extends Confirmation>(
   list: T[],
   { q = '', type = '', dietary = '', assistance = '' }: Filters,
-): (T & { totalGuests: number })[] {
+): (Omit<T, 'guests'> & { guests: IndexedGuest[]; totalGuests: number })[] {
   const search = normalizeSearch(q)
   return list.flatMap((confirmation) => {
-    const guests = confirmation.guests.filter(
-      (guest) =>
-        (!type || guest.type === type) &&
-        (!assistance || guest.assistance === assistance) &&
-        matchesDietary(guest, dietary) &&
-        (!search || normalizeSearch(guest.name).includes(search)),
-    )
+    const guests: IndexedGuest[] = confirmation.guests
+      .map((guest, originalIndex) => ({ ...guest, originalIndex }))
+      .filter(
+        (guest) =>
+          (!type || guest.type === type) &&
+          (!assistance || guest.assistance === assistance) &&
+          matchesDietary(guest, dietary) &&
+          (!search || normalizeSearch(guest.name).includes(search)),
+      )
     return guests.length
       ? [{ ...confirmation, guests, totalGuests: confirmation.guests.length }]
       : []

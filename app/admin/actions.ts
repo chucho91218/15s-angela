@@ -4,8 +4,13 @@ import { revalidatePath } from 'next/cache'
 import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { isAdmin } from '@/lib/admin-auth'
-import { deleteConfirmation } from '@/lib/confirmations'
+import {
+  deleteConfirmation,
+  deleteGuestFromConfirmation,
+  updateGuestInConfirmation,
+} from '@/lib/confirmations'
 import { clearAttempts, clientId, registerAttempt } from '@/lib/rate-limit'
+import { parseGuest } from '@/lib/rsvp'
 import {
   createSessionToken,
   pinMatches,
@@ -71,6 +76,57 @@ export async function removeConfirmation(
   } catch (error) {
     console.error('No se pudo eliminar una confirmación', error)
     return { ok: false, error: 'No pudimos eliminarla. Intentá de nuevo.' }
+  }
+  revalidatePath('/admin')
+  return { ok: true }
+}
+
+export async function editGuest(
+  id: unknown,
+  guestIndex: unknown,
+  rawGuest: unknown,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!(await isAdmin())) {
+    return { ok: false, error: 'Tu sesión venció. Recargá la página y volvé a ingresar.' }
+  }
+  const parsed = parseGuest(rawGuest)
+  if (!parsed.ok) {
+    return { ok: false, error: parsed.error }
+  }
+  try {
+    if (
+      typeof id !== 'string' ||
+      typeof guestIndex !== 'number' ||
+      !(await updateGuestInConfirmation(store, id, guestIndex, parsed.value))
+    ) {
+      return { ok: false, error: 'No encontramos a ese invitado.' }
+    }
+  } catch (error) {
+    console.error('No se pudo editar el invitado', error)
+    return { ok: false, error: 'No pudimos guardar los cambios. Intentá de nuevo.' }
+  }
+  revalidatePath('/admin')
+  return { ok: true }
+}
+
+export async function removeGuest(
+  id: unknown,
+  guestIndex: unknown,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!(await isAdmin())) {
+    return { ok: false, error: 'Tu sesión venció. Recargá la página y volvé a ingresar.' }
+  }
+  try {
+    if (
+      typeof id !== 'string' ||
+      typeof guestIndex !== 'number' ||
+      !(await deleteGuestFromConfirmation(store, id, guestIndex))
+    ) {
+      return { ok: false, error: 'No encontramos a ese invitado.' }
+    }
+  } catch (error) {
+    console.error('No se pudo eliminar el invitado', error)
+    return { ok: false, error: 'No pudimos eliminarlo. Intentá de nuevo.' }
   }
   revalidatePath('/admin')
   return { ok: true }
